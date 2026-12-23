@@ -1,38 +1,30 @@
 const ARABIC_INDIC_DIGIT_OFFSET = 0x0660
 const EXTENDED_ARABIC_INDIC_DIGIT_OFFSET = 0x06f0
 
-function toWesternDigits(input: string): string {
-  let out = ''
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i)
-    if (code >= ARABIC_INDIC_DIGIT_OFFSET && code <= ARABIC_INDIC_DIGIT_OFFSET + 9) {
-      out += String(code - ARABIC_INDIC_DIGIT_OFFSET)
+function convertDigitsToWestern(input: string): string {
+  let result = ''
+  for (let index = 0; index < input.length; index++) {
+    const charCode = input.charCodeAt(index)
+    if (charCode >= ARABIC_INDIC_DIGIT_OFFSET && charCode <= ARABIC_INDIC_DIGIT_OFFSET + 9) {
+      result += String(charCode - ARABIC_INDIC_DIGIT_OFFSET)
     } else if (
-      code >= EXTENDED_ARABIC_INDIC_DIGIT_OFFSET &&
-      code <= EXTENDED_ARABIC_INDIC_DIGIT_OFFSET + 9
+      charCode >= EXTENDED_ARABIC_INDIC_DIGIT_OFFSET &&
+      charCode <= EXTENDED_ARABIC_INDIC_DIGIT_OFFSET + 9
     ) {
-      out += String(code - EXTENDED_ARABIC_INDIC_DIGIT_OFFSET)
+      result += String(charCode - EXTENDED_ARABIC_INDIC_DIGIT_OFFSET)
     } else {
-      out += input[i]
+      result += input[index]
     }
   }
-  return out
+  return result
 }
 
-/**
- * Normalizes a student code stored as a number or string:
- * - Converts to string
- * - Converts Arabic-Indic (and Extended Arabic-Indic) digits to Western digits
- * - Removes all whitespace (leading, trailing, and internal)
- * - Strips trailing decimal zeros (e.g. "420240098.0" -> "420240098")
- */
 export function normalizeCode(raw: string | number | null | undefined): string {
   if (raw === null || raw === undefined) {
     return ''
   }
 
-  const str = typeof raw === 'number' ? String(raw) : String(raw)
-  const western = toWesternDigits(str)
-  const stripped = western.replace(/\s+/g, '')
-  return stripped.replace(/\.0+$/, '')
+  const withWesternDigits = convertDigitsToWestern(String(raw))
+  const withoutWhitespace = withWesternDigits.replace(/\s+/g, '')
+  return withoutWhitespace.replace(/\.0+$/, '')
 }

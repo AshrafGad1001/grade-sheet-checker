@@ -5,25 +5,22 @@ export const HEADER_MARKER = 'اسم الطالب'
 
 export interface ParsedSheet {
   sheetName: string
-  /** 0-based index of the detected header row */
   headerRowIndex: number
-  /** Ordered list of trimmed header names */
   headers: string[]
-  /** Data rows keyed by header name, with Excel 1-based row number */
   rows: ParsedDataRow[]
 }
 
-export interface ParsedDataRow {
+interface ParsedDataRow {
   rowNumber: number
   cells: Record<string, unknown>
 }
 
-export interface WorkbookWarning {
+interface WorkbookWarning {
   sheetName: string
   message: string
 }
 
-export interface ColumnMapping {
+interface ColumnMapping {
   codeColumn: string
   nameColumn: string
   levelColumn?: string
@@ -41,7 +38,6 @@ export interface ExtractedSheetRow {
   rawGrade: unknown
   total?: unknown
   totalMismatchWarning?: string
-  /** Original cells keyed by header name so export can preserve input column order */
   cells: Record<string, unknown>
 }
 
@@ -56,14 +52,9 @@ function cellToString(value: unknown): string {
 }
 
 function isRowEmpty(cells: unknown[]): boolean {
-  return cells.every((c) => c === null || c === undefined || String(c).trim() === '')
+  return cells.every((cell) => cell === null || cell === undefined || String(cell).trim() === '')
 }
 
-/**
- * Reads a workbook ArrayBuffer and detects every sheet's header row by finding
- * the cell containing "اسم الطالب". Sheets without a recognisable header are
- * skipped with a warning instead of throwing.
- */
 export function inspectWorkbook(data: ArrayBuffer): ParsedWorkbook {
   const workbook = XLSX.read(data, { type: 'array' })
   const sheets: ParsedSheet[] = []
@@ -95,39 +86,38 @@ export function inspectWorkbook(data: ArrayBuffer): ParsedWorkbook {
     }
 
     const rawHeaders = matrix[headerRowIndex]
-    // Keep non-empty header names, deduplicating if a sheet repeats a header
-    const seen = new Map<string, number>()
+    const seenHeaderCounts = new Map<string, number>()
     const headers: string[] = []
-    const colIndexes: number[] = []
+    const columnIndexes: number[] = []
 
-    rawHeaders.forEach((cell, colIdx) => {
-      const base = cellToString(cell)
-      if (!base) return
-      const count = seen.get(base) ?? 0
-      seen.set(base, count + 1)
-      const headerName = count === 0 ? base : `${base} (${count + 1})`
-      headers.push(headerName)
-      colIndexes.push(colIdx)
+    rawHeaders.forEach((cell, columnIndex) => {
+      const baseHeader = cellToString(cell)
+      if (!baseHeader) return
+      const duplicateCount = seenHeaderCounts.get(baseHeader) ?? 0
+      seenHeaderCounts.set(baseHeader, duplicateCount + 1)
+      const uniqueHeader = duplicateCount === 0 ? baseHeader : `${baseHeader} (${duplicateCount + 1})`
+      headers.push(uniqueHeader)
+      columnIndexes.push(columnIndex)
     })
 
     const rows: ParsedDataRow[] = []
-    for (let r = headerRowIndex + 1; r < matrix.length; r++) {
-      const rawRow = matrix[r]
+    for (let rowIndex = headerRowIndex + 1; rowIndex < matrix.length; rowIndex++) {
+      const rawRow = matrix[rowIndex]
       if (!rawRow || isRowEmpty(rawRow)) continue
 
       const cells: Record<string, unknown> = {}
       let hasMappedValue = false
       for (let i = 0; i < headers.length; i++) {
-        const val = rawRow[colIndexes[i]] ?? ''
-        cells[headers[i]] = val
-        if (val !== '' && val !== null && val !== undefined) {
+        const cellValue = rawRow[columnIndexes[i]] ?? ''
+        cells[headers[i]] = cellValue
+        if (cellValue !== '' && cellValue !== null && cellValue !== undefined) {
           hasMappedValue = true
         }
       }
       if (!hasMappedValue) continue
 
       rows.push({
-        rowNumber: r + 1, // 1-based Excel row number
+        rowNumber: rowIndex + 1,
         cells,
       })
     }
@@ -143,20 +133,14 @@ export function inspectWorkbook(data: ArrayBuffer): ParsedWorkbook {
   return { sheets, warnings }
 }
 
-/**
- * Finds the best-matching header name by keyword(s), returning undefined if none match.
- */
 export function findHeaderByKeywords(headers: string[], keywords: string[]): string | undefined {
-  for (const kw of keywords) {
-    const match = headers.find((h) => h.includes(kw))
+  for (const keyword of keywords) {
+    const match = headers.find((header) => header.includes(keyword))
     if (match) return match
   }
   return undefined
 }
 
-/**
- * Extracts typed rows from a parsed sheet using header-text column mapping.
- */
 export function extractSheetRows(
   sheet: ParsedSheet,
   mapping: ColumnMapping,
@@ -172,7 +156,7 @@ export function extractSheetRows(
 
     let totalMismatchWarning: string | undefined
     if (totalColumn && partColumns && partColumns.length > 0) {
-      const partValues = partColumns.map((col) => row.cells[col])
+      const partValues = partColumns.map((columnName) => row.cells[columnName])
       const result = checkTotal(total, partValues)
       if (result && result.mismatch) {
         totalMismatchWarning = `Total mismatch: displayed ${result.totalValue} vs sum of parts ${result.computedSum}`
@@ -193,7 +177,7 @@ export function extractSheetRows(
   })
 }
 
-export interface ParseWorkbookResult {
+interface ParseWorkbookResult {
   sheets: Array<{
     sheetName: string
     headers: string[]
@@ -202,10 +186,6 @@ export interface ParseWorkbookResult {
   warnings: WorkbookWarning[]
 }
 
-/**
- * Convenience function that reads a multi-sheet workbook ArrayBuffer and maps columns
- * by header text for each sheet that has a recognisable header row.
- */
 export function parseWorkbook(
   data: ArrayBuffer,
   options?: {
@@ -217,7 +197,7 @@ export function parseWorkbook(
   const selectedNames = options?.sheetNames ? new Set(options.sheetNames) : null
 
   const sheets = inspection.sheets
-    .filter((s) => (selectedNames ? selectedNames.has(s.sheetName) : true))
+    .filter((sheet) => (selectedNames ? selectedNames.has(sheet.sheetName) : true))
     .map((sheet) => {
       const codeColumn =
         options?.mapping?.codeColumn ??

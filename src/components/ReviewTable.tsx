@@ -152,12 +152,12 @@ export default function ReviewTable({ rows, onEditGrade, onGoToSummary }: Review
                           : ''
                     }
                   >
-                    <td style={{ direction: 'ltr', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {row.code || '—'}
+                    <td className="col-code">{row.code || '—'}</td>
+                    <td className="col-name">{row.name || '—'}</td>
+                    <td className="col-level">{row.level || '—'}</td>
+                    <td className="col-sheet">
+                      {row.sheets.length > 0 ? row.sheets.join('، ') : '—'}
                     </td>
-                    <td>{row.name || '—'}</td>
-                    <td>{row.level || '—'}</td>
-                    <td>{row.sheets.length > 0 ? row.sheets.join('، ') : '—'}</td>
                     <td>
                       <input
                         type="text"
@@ -170,12 +170,12 @@ export default function ReviewTable({ rows, onEditGrade, onGoToSummary }: Review
                         onChange={(e) => onEditGrade(row.id, e.target.value)}
                       />
                     </td>
-                    <td style={{ direction: 'ltr', textAlign: 'right' }}>
+                    <td className="col-total">
                       {row.total !== undefined && row.total !== null && row.total !== ''
                         ? String(row.total)
                         : '—'}
                     </td>
-                    <td>
+                    <td className="col-status">
                       <span className={`badge badge-${row.bucket}`}>
                         {BUCKET_LABELS[row.bucket]}
                       </span>

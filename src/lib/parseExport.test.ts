@@ -14,7 +14,6 @@ function workbookToArrayBuffer(wb: XLSX.WorkBook): ArrayBuffer {
 function makeSyntheticWorkbook(): ArrayBuffer {
   const wb = XLSX.utils.book_new()
 
-  // Sheet 1: standard columns with a title row above the header row
   const s1 = XLSX.utils.aoa_to_sheet([
     ['Synthetic Course Report'],
     ['كود الطالب', 'اسم الطالب', 'المستوى', 'الدرجة'],
@@ -24,7 +23,6 @@ function makeSyntheticWorkbook(): ArrayBuffer {
   ])
   XLSX.utils.book_append_sheet(wb, s1, 'Grades A')
 
-  // Sheet 2: different column order + duplicate row with same code
   const s2 = XLSX.utils.aoa_to_sheet([
     ['المستوى', 'الدرجة', 'اسم الطالب', 'كود الطالب'],
     ['Level 1', 35, 'Synthetic Student One Dup', '420240001'],
@@ -32,7 +30,6 @@ function makeSyntheticWorkbook(): ArrayBuffer {
   ])
   XLSX.utils.book_append_sheet(wb, s2, 'Grades B')
 
-  // Sheet 3: no recognisable header (no "اسم الطالب")
   const s3 = XLSX.utils.aoa_to_sheet([
     ['Notes'],
     ['Just some metadata row without student name column'],
@@ -50,11 +47,9 @@ describe('parseWorkbook', () => {
     expect(result.sheets).toHaveLength(2)
     expect(result.sheets.map((s) => s.sheetName)).toEqual(['Grades A', 'Grades B'])
 
-    // Headerless sheet skipped with warning
     expect(result.warnings).toHaveLength(1)
     expect(result.warnings[0].sheetName).toBe('Notes')
 
-    // Sheet 1 rows (mapped by header text)
     expect(result.sheets[0].rows).toHaveLength(3)
     expect(result.sheets[0].rows[0]).toMatchObject({
       sheetName: 'Grades A',
@@ -64,14 +59,11 @@ describe('parseWorkbook', () => {
       rawGrade: 35,
     })
 
-    // Arabic-Indic code preserved from parsing and normalizes cleanly
     expect(result.sheets[0].rows[1].rawCode).toBe('٤٢٠٢٤٠٠٠٢')
     expect(normalizeCode(result.sheets[0].rows[1].rawCode as string)).toBe('420240002')
 
-    // Blank grade preserved as blank (not 0)
     expect(result.sheets[0].rows[2].rawGrade).toBe('')
 
-    // Sheet 2 rows (different column order mapped by header text) + duplicate row
     expect(result.sheets[1].rows).toHaveLength(2)
     expect(result.sheets[1].rows[0]).toMatchObject({
       sheetName: 'Grades B',
@@ -107,7 +99,6 @@ describe('exportReview', () => {
       gradeColumn: 'الدرجة',
     })
 
-    // Verify all expected sheet names exist
     const wb = XLSX.read(buffer, { type: 'array' })
     expect(wb.SheetNames).toEqual([
       'Summary',
@@ -118,14 +109,11 @@ describe('exportReview', () => {
       BUCKET_SHEET_NAMES.needs_decision,
     ])
 
-    // Round-trip: re-parse the exported workbook with parseWorkbook
     const reparsed = parseWorkbook(buffer)
-    // Summary has no "اسم الطالب" so it's skipped cleanly with 1 warning; the 5 bucket sheets are parsed
     expect(reparsed.warnings).toHaveLength(1)
     expect(reparsed.warnings[0].sheetName).toBe('Summary')
     expect(reparsed.sheets).toHaveLength(5)
 
-    // Verify input column order is preserved on Matched sheet
     const matchedSheet = reparsed.sheets.find((s) => s.sheetName === BUCKET_SHEET_NAMES.matched)!
     expect(matchedSheet.headers).toEqual(headers)
     expect(matchedSheet.rows).toHaveLength(1)
@@ -136,7 +124,6 @@ describe('exportReview', () => {
       rawGrade: 34.5,
     })
 
-    // Verify Not Recorded keeps blank grade (never 0)
     const notRecordedSheet = reparsed.sheets.find(
       (s) => s.sheetName === BUCKET_SHEET_NAMES.not_recorded,
     )!
@@ -146,7 +133,6 @@ describe('exportReview', () => {
       rawGrade: '',
     })
 
-    // Verify Portal Only and Sheet Only round-trip accurately
     const portalOnlySheet = reparsed.sheets.find(
       (s) => s.sheetName === BUCKET_SHEET_NAMES.portal_only,
     )!

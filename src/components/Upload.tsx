@@ -240,7 +240,6 @@ export default function Upload({ onMatch }: UploadProps) {
       {fileError && <div className="alert alert-danger">{fileError}</div>}
 
       <div className="upload-grid">
-        {/* Grade Sheet Card */}
         <section className="card">
           <h2>١. شيت الدرجات</h2>
           <div
@@ -410,7 +409,6 @@ export default function Upload({ onMatch }: UploadProps) {
           )}
         </section>
 
-        {/* Portal List Card */}
         <section className="card">
           <h2>٢. كشف طلاب البوابة</h2>
           <label className="checkbox-item" style={{ marginBottom: 10 }}>
@@ -555,7 +553,6 @@ export default function Upload({ onMatch }: UploadProps) {
         </section>
       </div>
 
-      {/* Parse Preview */}
       {(gradePreviewSheet || portalPreviewSheet) && (
         <section className="card">
           <h2>معاينة القراءة (أول 5 صفوف)</h2>

@@ -8,7 +8,7 @@ export type MatchBucket =
   | 'sheet_only'
   | 'needs_decision'
 
-export type DecisionReason =
+type DecisionReason =
   | 'portal_duplicate'
   | 'duplicate_conflict'
   | 'invalid_grade'
@@ -26,9 +26,7 @@ export interface SheetEntry {
   rawGrade: unknown
   sheetName?: string
   rowNumber?: number
-  /** Optional displayed total value for review only */
   total?: unknown
-  /** Optional warning if total does not match sum of selected parts */
   totalMismatchWarning?: string
 }
 
@@ -40,29 +38,21 @@ export interface MatchRow {
   bucket: MatchBucket
   inPortal: boolean
   inSheet: boolean
-  /** Validated numeric grade (null when empty or invalid/conflicting) */
   grade: number | null
-  /** Raw grade value(s) from the sheet for display */
   rawGrade: unknown
-  /** Populated when bucket is 'needs_decision' */
   reason?: DecisionReason
-  /** Validation error detail when reason is 'invalid_grade' */
   error?: GradeErrorReason
-  /** Conflicting values when duplicate codes disagree */
   duplicateValues?: Array<{
     value: unknown
     sheetName?: string
     rowNumber?: number
   }>
-  /** Non-blocking warnings (e.g. merged duplicate with same grade, total mismatch) */
   warnings: string[]
-  /** Displayed total for review only */
   total?: unknown
-  /** Source sheet name(s) */
   sheets: string[]
 }
 
-export interface MatchSummary {
+interface MatchSummary {
   totalPortal: number
   totalSheet: number
   matched: number
@@ -73,7 +63,7 @@ export interface MatchSummary {
   warningsCount: number
 }
 
-export interface MatchResult {
+interface MatchResult {
   rows: MatchRow[]
   summary: MatchSummary
 }
@@ -135,23 +125,18 @@ export function buildSummary(rows: MatchRow[]): MatchSummary {
   }
 }
 
-/**
- * Matches grade sheet entries against portal entries strictly by normalized student code.
- * Names are never used as a matching key.
- */
 export function matchRecords(
   portalEntries: PortalEntry[],
   sheetEntries: SheetEntry[],
 ): MatchResult {
   const rows: MatchRow[] = []
 
-  // Group portal entries by normalized code
-  const portalMap = new Map<string, PortalEntry[]>()
-  portalEntries.forEach((entry, idx) => {
+  const portalByCode = new Map<string, PortalEntry[]>()
+  portalEntries.forEach((entry, index) => {
     const code = normalizeCode(entry.rawCode)
     if (!code) {
       rows.push({
-        id: `portal-missing-${idx}`,
+        id: `portal-missing-${index}`,
         code: '',
         name: entry.name,
         level: entry.level,
@@ -166,18 +151,17 @@ export function matchRecords(
       })
       return
     }
-    const list = portalMap.get(code) ?? []
-    list.push(entry)
-    portalMap.set(code, list)
+    const existingGroup = portalByCode.get(code) ?? []
+    existingGroup.push(entry)
+    portalByCode.set(code, existingGroup)
   })
 
-  // Group sheet entries by normalized code
-  const sheetMap = new Map<string, SheetEntry[]>()
-  sheetEntries.forEach((entry, idx) => {
+  const sheetByCode = new Map<string, SheetEntry[]>()
+  sheetEntries.forEach((entry, index) => {
     const code = normalizeCode(entry.rawCode)
     if (!code) {
       rows.push({
-        id: `sheet-missing-${idx}`,
+        id: `sheet-missing-${index}`,
         code: '',
         bucket: 'needs_decision',
         inPortal: false,
@@ -191,22 +175,22 @@ export function matchRecords(
       })
       return
     }
-    const list = sheetMap.get(code) ?? []
-    list.push(entry)
-    sheetMap.set(code, list)
+    const existingGroup = sheetByCode.get(code) ?? []
+    existingGroup.push(entry)
+    sheetByCode.set(code, existingGroup)
   })
 
-  const allCodes = new Set<string>([...portalMap.keys(), ...sheetMap.keys()])
+  const allCodes = new Set<string>([...portalByCode.keys(), ...sheetByCode.keys()])
 
   for (const code of allCodes) {
-    const portalGroup = portalMap.get(code) ?? []
-    const sheetGroup = sheetMap.get(code) ?? []
+    const portalGroup = portalByCode.get(code) ?? []
+    const sheetGroup = sheetByCode.get(code) ?? []
     const inPortal = portalGroup.length > 0
     const inSheet = sheetGroup.length > 0
 
     const portalPrimary = portalGroup[0]
     const sheets = Array.from(
-      new Set(sheetGroup.map((e) => e.sheetName).filter((s): s is string => Boolean(s))),
+      new Set(sheetGroup.map((entry) => entry.sheetName).filter((name): name is string => Boolean(name))),
     )
     const warnings: string[] = []
     for (const entry of sheetGroup) {
@@ -215,7 +199,6 @@ export function matchRecords(
       }
     }
 
-    // Rule: Duplicate code in portal list => needs_decision (cannot be resolved by grade edit)
     if (portalGroup.length > 1) {
       rows.push({
         id: `code-${code}`,
@@ -228,9 +211,9 @@ export function matchRecords(
         grade: null,
         rawGrade: sheetGroup.length > 0 ? sheetGroup[0].rawGrade : null,
         reason: 'portal_duplicate',
-        duplicateValues: portalGroup.map((p) => ({
-          value: p.name ?? p.rawCode,
-          rowNumber: p.rowNumber,
+        duplicateValues: portalGroup.map((portalItem) => ({
+          value: portalItem.name ?? portalItem.rawCode,
+          rowNumber: portalItem.rowNumber,
         })),
         warnings: [
           ...warnings,
@@ -242,7 +225,6 @@ export function matchRecords(
       continue
     }
 
-    // Portal only (not in sheet)
     if (inPortal && !inSheet) {
       rows.push({
         id: `code-${code}`,
@@ -260,11 +242,9 @@ export function matchRecords(
       continue
     }
 
-    // Code appears in sheet (1 or more times)
-    const uniqueSignatures = new Set(sheetGroup.map((e) => gradeSignature(e.rawGrade)))
+    const uniqueGradeSignatures = new Set(sheetGroup.map((entry) => gradeSignature(entry.rawGrade)))
 
-    // Duplicate code with different grades => needs_decision
-    if (sheetGroup.length > 1 && uniqueSignatures.size > 1) {
+    if (sheetGroup.length > 1 && uniqueGradeSignatures.size > 1) {
       rows.push({
         id: `code-${code}`,
         code,
@@ -274,12 +254,12 @@ export function matchRecords(
         inPortal,
         inSheet: true,
         grade: null,
-        rawGrade: sheetGroup.map((e) => e.rawGrade),
+        rawGrade: sheetGroup.map((entry) => entry.rawGrade),
         reason: 'duplicate_conflict',
-        duplicateValues: sheetGroup.map((e) => ({
-          value: e.rawGrade,
-          sheetName: e.sheetName,
-          rowNumber: e.rowNumber,
+        duplicateValues: sheetGroup.map((entry) => ({
+          value: entry.rawGrade,
+          sheetName: entry.sheetName,
+          rowNumber: entry.rowNumber,
         })),
         warnings: [
           ...warnings,
@@ -291,8 +271,7 @@ export function matchRecords(
       continue
     }
 
-    // Duplicate code with the SAME grade => merge and add warning
-    if (sheetGroup.length > 1 && uniqueSignatures.size === 1) {
+    if (sheetGroup.length > 1 && uniqueGradeSignatures.size === 1) {
       warnings.push(
         `Duplicate code with same grade merged (${sheetGroup.length} occurrences)`,
       )
@@ -337,7 +316,6 @@ export function matchRecords(
       continue
     }
 
-    // Both in portal and in sheet, grade is either valid or empty
     if (validation.status === 'empty') {
       rows.push({
         id: `code-${code}`,
@@ -378,10 +356,6 @@ export function matchRecords(
   }
 }
 
-/**
- * Re-validates an inline grade edit on a MatchRow.
- * Entering a valid grade resolves a 'needs_decision' row, EXCEPT portal duplicates.
- */
 export function applyInlineEdit(row: MatchRow, newRawGrade: unknown): MatchRow {
   if (row.reason === 'portal_duplicate') {
     return row
@@ -423,7 +397,6 @@ export function applyInlineEdit(row: MatchRow, newRawGrade: unknown): MatchRow {
     }
   }
 
-  // validation.status === 'valid'
   return {
     ...row,
     bucket: row.inPortal ? 'matched' : 'sheet_only',

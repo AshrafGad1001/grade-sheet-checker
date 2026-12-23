@@ -9,76 +9,61 @@ export const BUCKET_SHEET_NAMES: Record<MatchBucket, string> = {
   needs_decision: 'Needs Decision',
 }
 
-export const DEFAULT_EXPORT_HEADERS = ['كود الطالب', 'اسم الطالب', 'المستوى', 'الدرجة']
+const DEFAULT_EXPORT_HEADERS = ['كود الطالب', 'اسم الطالب', 'المستوى', 'الدرجة']
 
 export interface ExportReviewOptions {
-  /** Input header row to preserve in exact column order */
   headers?: string[]
-  /** Header name of the student code column */
   codeColumn?: string
-  /** Header name of the student name column */
   nameColumn?: string
-  /** Header name of the level column */
   levelColumn?: string
-  /** Header name of the selected grade column */
   gradeColumn?: string
-  /** Optional map of row.id -> original row cells keyed by header name */
   rawCellsByRowId?: Map<string, Record<string, unknown>>
 }
 
 function getBucketRows(rows: MatchRow[], bucket: MatchBucket): MatchRow[] {
-  return rows.filter((r) => r.bucket === bucket)
+  return rows.filter((row) => row.bucket === bucket)
 }
 
 function buildRowArray(row: MatchRow, headers: string[], options: ExportReviewOptions): unknown[] {
-  const codeCol = options.codeColumn ?? 'كود الطالب'
-  const nameCol = options.nameColumn ?? 'اسم الطالب'
-  const levelCol = options.levelColumn ?? 'المستوى'
-  const gradeCol = options.gradeColumn ?? 'الدرجة'
+  const codeColumn = options.codeColumn ?? 'كود الطالب'
+  const nameColumn = options.nameColumn ?? 'اسم الطالب'
+  const levelColumn = options.levelColumn ?? 'المستوى'
+  const gradeColumn = options.gradeColumn ?? 'الدرجة'
   const rawCells = options.rawCellsByRowId?.get(row.id)
 
-  const base = headers.map((header) => {
-    if (header === codeCol) {
+  return headers.map((header) => {
+    if (header === codeColumn) {
       return row.code
     }
-    if (header === nameCol) {
+    if (header === nameColumn) {
       return row.name ?? (rawCells ? rawCells[header] ?? '' : '')
     }
-    if (header === levelCol) {
+    if (header === levelColumn) {
       return row.level ?? (rawCells ? rawCells[header] ?? '' : '')
     }
-    if (header === gradeCol) {
-      // Keep blank grades blank (never convert to 0)
+    if (header === gradeColumn) {
       if (row.grade !== null) {
         return row.grade
       }
       if (row.bucket === 'needs_decision') {
         return Array.isArray(row.rawGrade)
-          ? row.rawGrade.map((v) => String(v ?? '')).join(' | ')
+          ? row.rawGrade.map((value) => String(value ?? '')).join(' | ')
           : row.rawGrade ?? ''
       }
       return ''
     }
     return rawCells ? rawCells[header] ?? '' : ''
   })
-
-  return base
 }
 
-/**
- * Builds a SheetJS Workbook containing:
- * - Summary sheet with counts per bucket and warnings count
- * - One sheet per bucket, keeping the input column order and header row
- */
-export function buildReviewWorkbook(
+function buildReviewWorkbook(
   rows: MatchRow[],
   options: ExportReviewOptions = {},
 ): XLSX.WorkBook {
-  const wb = XLSX.utils.book_new()
+  const workbook = XLSX.utils.book_new()
   const summary = buildSummary(rows)
 
-  // Summary sheet
-  const summaryData: unknown[][] = [
+  const summaryRows: unknown[][] = [
     ['Metric', 'Count'],
     ['Total Portal', summary.totalPortal],
     ['Total Sheet', summary.totalSheet],
@@ -89,12 +74,12 @@ export function buildReviewWorkbook(
     ['Needs Decision', summary.needsDecision],
     ['Warnings', summary.warningsCount],
   ]
-  const summaryWs = XLSX.utils.aoa_to_sheet(summaryData)
-  XLSX.utils.book_append_sheet(wb, summaryWs, 'Summary')
+  const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows)
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Summary')
 
   const baseHeaders =
     options.headers && options.headers.length > 0 ? options.headers : DEFAULT_EXPORT_HEADERS
-  const needsExtraCols = ['Reason', 'Warnings']
+  const needsDecisionExtraColumns = ['Reason', 'Warnings']
 
   const bucketOrder: MatchBucket[] = [
     'matched',
@@ -107,48 +92,35 @@ export function buildReviewWorkbook(
   for (const bucket of bucketOrder) {
     const bucketRows = getBucketRows(rows, bucket)
     const sheetHeaders =
-      bucket === 'needs_decision' ? [...baseHeaders, ...needsExtraCols] : baseHeaders
+      bucket === 'needs_decision' ? [...baseHeaders, ...needsDecisionExtraColumns] : baseHeaders
 
-    const aoa: unknown[][] = [sheetHeaders]
+    const sheetMatrix: unknown[][] = [sheetHeaders]
     for (const row of bucketRows) {
-      const values = buildRowArray(row, baseHeaders, options)
+      const rowValues = buildRowArray(row, baseHeaders, options)
       if (bucket === 'needs_decision') {
-        values.push(row.reason ?? '')
-        values.push(row.warnings.join('; '))
+        rowValues.push(row.reason ?? '')
+        rowValues.push(row.warnings.join('; '))
       }
-      aoa.push(values)
+      sheetMatrix.push(rowValues)
     }
 
-    const ws = XLSX.utils.aoa_to_sheet(aoa)
-    XLSX.utils.book_append_sheet(wb, ws, BUCKET_SHEET_NAMES[bucket])
+    const bucketSheet = XLSX.utils.aoa_to_sheet(sheetMatrix)
+    XLSX.utils.book_append_sheet(workbook, bucketSheet, BUCKET_SHEET_NAMES[bucket])
   }
 
-  return wb
+  return workbook
 }
 
-/**
- * Exports the review workbook to an ArrayBuffer (for testing or browser download).
- */
 export function exportReviewToBuffer(
   rows: MatchRow[],
   options: ExportReviewOptions = {},
 ): ArrayBuffer {
-  const wb = buildReviewWorkbook(rows, options)
-  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer | Uint8Array
-  if (out instanceof ArrayBuffer) {
-    return out
+  const workbook = buildReviewWorkbook(rows, options)
+  const output = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as
+    | ArrayBuffer
+    | Uint8Array
+  if (output instanceof ArrayBuffer) {
+    return output
   }
-  return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer
-}
-
-/**
- * Triggers a browser download of the generated review .xlsx file.
- */
-export function downloadReviewWorkbook(
-  rows: MatchRow[],
-  filename = 'grade-review.xlsx',
-  options: ExportReviewOptions = {},
-): void {
-  const wb = buildReviewWorkbook(rows, options)
-  XLSX.writeFile(wb, filename)
+  return output.buffer.slice(output.byteOffset, output.byteOffset + output.byteLength) as ArrayBuffer
 }

@@ -1,30 +1,23 @@
-export const MIN_GRADE = 0
-export const MAX_GRADE = 40
-export const GRADE_STEP = 0.5
+const MIN_GRADE = 0
+const MAX_GRADE = 40
+const GRADE_STEP = 0.5
+const FLOAT_TOLERANCE = 1e-9
+const TOTAL_MISMATCH_TOLERANCE = 1e-6
 
 export type GradeErrorReason = 'non_numeric' | 'out_of_range' | 'invalid_step'
 
-export type GradeValidationResult =
+type GradeValidationResult =
   | { status: 'empty'; value: null }
   | { status: 'valid'; value: number }
   | { status: 'invalid'; value: null; raw: unknown; reason: GradeErrorReason }
 
-export function isBlankGrade(raw: unknown): boolean {
+function isBlankGrade(raw: unknown): boolean {
   if (raw === null || raw === undefined) {
     return true
   }
-  if (typeof raw === 'string' && raw.trim() === '') {
-    return true
-  }
-  return false
+  return typeof raw === 'string' && raw.trim() === ''
 }
 
-/**
- * Validates a grade cell value against v1 rules:
- * - Blank/null/undefined/whitespace-only => 'empty' (NOT recorded, never 0)
- * - Valid numbers must be in [0, 40] in steps of 0.5
- * - Anything else (including "غ", 41, -1, 12.25) => 'invalid'
- */
 export function validateGrade(raw: unknown): GradeValidationResult {
   if (isBlankGrade(raw)) {
     return { status: 'empty', value: null }
@@ -34,35 +27,33 @@ export function validateGrade(raw: unknown): GradeValidationResult {
     return { status: 'invalid', value: null, raw, reason: 'non_numeric' }
   }
 
-  let num: number
+  let numericValue: number
   if (typeof raw === 'number') {
-    num = raw
+    numericValue = raw
   } else if (typeof raw === 'string') {
-    const trimmed = raw.trim()
-    num = Number(trimmed)
+    numericValue = Number(raw.trim())
   } else {
     return { status: 'invalid', value: null, raw, reason: 'non_numeric' }
   }
 
-  if (!Number.isFinite(num)) {
+  if (!Number.isFinite(numericValue)) {
     return { status: 'invalid', value: null, raw, reason: 'non_numeric' }
   }
 
-  if (num < MIN_GRADE || num > MAX_GRADE) {
+  if (numericValue < MIN_GRADE || numericValue > MAX_GRADE) {
     return { status: 'invalid', value: null, raw, reason: 'out_of_range' }
   }
 
-  const doubled = num / GRADE_STEP
-  if (Math.abs(doubled - Math.round(doubled)) > 1e-9) {
+  const halfStepCount = numericValue / GRADE_STEP
+  if (Math.abs(halfStepCount - Math.round(halfStepCount)) > FLOAT_TOLERANCE) {
     return { status: 'invalid', value: null, raw, reason: 'invalid_step' }
   }
 
-  // Normalize -0 to 0
-  const cleanValue = num === 0 ? 0 : num
-  return { status: 'valid', value: cleanValue }
+  const normalizedValue = numericValue === 0 ? 0 : numericValue
+  return { status: 'valid', value: normalizedValue }
 }
 
-export interface TotalCheckResult {
+interface TotalCheckResult {
   mismatch: boolean
   computedSum: number
   totalValue: number
@@ -72,15 +63,11 @@ function parseOptionalNumber(raw: unknown): number | null {
   if (isBlankGrade(raw) || typeof raw === 'boolean') {
     return null
   }
-  const num = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : NaN
-  return Number.isFinite(num) ? num : null
+  const parsed =
+    typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : NaN
+  return Number.isFinite(parsed) ? parsed : null
 }
 
-/**
- * Checks whether the displayed total column matches the sum of selected part columns.
- * If no part columns are provided (empty array), skips the check and returns null.
- * Never modifies values; only reports whether there is a mismatch.
- */
 export function checkTotal(total: unknown, parts: unknown[]): TotalCheckResult | null {
   if (parts.length === 0) {
     return null
@@ -93,12 +80,12 @@ export function checkTotal(total: unknown, parts: unknown[]): TotalCheckResult |
 
   let computedSum = 0
   for (const part of parts) {
-    const parsed = parseOptionalNumber(part)
-    if (parsed !== null) {
-      computedSum += parsed
+    const parsedPart = parseOptionalNumber(part)
+    if (parsedPart !== null) {
+      computedSum += parsedPart
     }
   }
 
-  const mismatch = Math.abs(computedSum - totalValue) > 1e-6
+  const mismatch = Math.abs(computedSum - totalValue) > TOTAL_MISMATCH_TOLERANCE
   return { mismatch, computedSum, totalValue }
 }
