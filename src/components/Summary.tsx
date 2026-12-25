@@ -26,6 +26,26 @@ export default function Summary({ rows, exportOptions, onBackToReview }: Summary
     URL.revokeObjectURL(url)
   }
 
+  function formatGradeForPortal(grade: number): string {
+    return grade.toFixed(1).replace(/\.0$/, '')
+  }
+
+  function handleExportPortalLines() {
+    const lines = rows
+      .filter((row) => row.bucket === 'matched' && row.grade !== null)
+      .map((row) => `${row.code},${formatGradeForPortal(row.grade as number)}`)
+    const content = lines.join('\n')
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'portal-lines.txt'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <section className="card">
       <h2>ملخص المطابقة وتصدير ملف المراجعة</h2>
@@ -79,6 +99,9 @@ export default function Summary({ rows, exportOptions, onBackToReview }: Summary
       <div className="actions-row">
         <button type="button" className="btn btn-primary" onClick={handleExport}>
           تصدير ملف المراجعة (xlsx)
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={handleExportPortalLines}>
+          تنزيل ملف الرصد
         </button>
         <button type="button" className="btn btn-secondary" onClick={onBackToReview}>
           العودة للمراجعة
